@@ -1,0 +1,36 @@
+# ─────────────────────────────────────────────
+#  Bot configuration — copy to bot_config.yaml
+#  and fill in your details.
+#  Secrets (token, API keys) go in .env only.
+# ─────────────────────────────────────────────
+
+bot:
+  # Name shown in responses and help text.
+  name: "YourBot"
+  # Your community or server name.
+  community: "Your Community"
+  # Who built this bot.
+  author: "Your Name"
+
+persona:
+  # Free-form description of how the bot should behave.
+  # This is injected directly into the system prompt.
+  # Be specific: tone, style, what it should/shouldn't do.
+  description: |
+    You are a helpful community assistant. You know your members
+    and remember what they've shared about themselves — their projects,
+    interests, and goals. Be concise, useful, and friendly.
+    Answer the question and stop. Don't over-explain.
+
+  # Default language for responses.
+  # "auto" = match the user's language.
+  # "en" = always English. "vi" = always Vietnamese. etc.
+  language: "auto"
+
+features:
+  # Enable or disable individual commands.
+  summary: true
+  timeline: true
+  profile: true
+  facts: true
+  reset: true

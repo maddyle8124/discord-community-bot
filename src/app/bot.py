@@ -6,14 +6,12 @@ from typing import Any
 from datetime import datetime, timezone, timedelta
 from dotenv import load_dotenv
 
+load_dotenv()
+
 UTC7 = timezone(timedelta(hours=7))
 LOG_PATH = os.path.join(os.path.dirname(__file__), "../../logs/memory.md")
-BOT_NAME = os.getenv("BOT_NAME", "CommunityBot")
-SUMMARY_USAGE = (
-    f"Usage: `@{BOT_NAME} summary 6h`, `@{BOT_NAME} summary today`, "
-    f"`@{BOT_NAME} summary @user`, or `@{BOT_NAME} summary @user 12h`."
-)
 
+from src.infra.bot_config import bot_name
 from src.services.ai_service import AiService
 from src.services.discord_formatter import DiscordMessageFormatter
 from src.services.persona_service import (
@@ -23,7 +21,6 @@ from src.services.persona_service import (
     normalize_profile,
 )
 
-load_dotenv()
 
 def _env_int(name: str, default: int) -> int:
     value = os.getenv(name)
@@ -57,7 +54,7 @@ PROFILE_REFRESH_BATCH_SIZE = _env_int("PROFILE_REFRESH_BATCH_SIZE", 100)
 PROFILE_INITIAL_LOOKBACK_MESSAGES = _env_int("PROFILE_INITIAL_LOOKBACK_MESSAGES", 500)
 PROFILE_MESSAGE_MAX_CHARS = _env_int("PROFILE_MESSAGE_MAX_CHARS", 300)
 MEMORY_EXCLUDE_CHANNELS_ENABLED = _env_bool("MEMORY_EXCLUDE_CHANNELS_ENABLED", False)
-MEMORY_EXCLUDED_CHANNEL_NAMES = _env_csv("MEMORY_EXCLUDED_CHANNEL_NAMES", "teckie-bro-sandbox")
+MEMORY_EXCLUDED_CHANNEL_NAMES = _env_csv("MEMORY_EXCLUDED_CHANNEL_NAMES", "bot-sandbox")
 MEMORY_EXCLUDED_CHANNEL_IDS = _env_csv("MEMORY_EXCLUDED_CHANNEL_IDS", "")
 intents = discord.Intents.default()
 intents.message_content = True
@@ -65,7 +62,7 @@ intents.members = True
 client = discord.Client(intents=intents)
 
 def _create_memory_store():
-    backend = os.getenv("MEMORY_BACKEND", "supabase").lower()
+    backend = os.getenv("MEMORY_BACKEND", "sqlite").lower()
     if backend == "supabase" and os.getenv("SUPABASE_URL") and os.getenv("SUPABASE_KEY"):
         from src.memory.supabase_memory_store import SupabaseMemoryStore
         return SupabaseMemoryStore()
@@ -89,7 +86,7 @@ async def on_ready():
     print(f"Logged in as {client.user} id={client.user.id} mention=<@{client.user.id}>")
     for guild in client.guilds:
         await _build_member_cache(guild)
-    print(f"{BOT_NAME} is online.")
+    print(f"{bot_name()} is online.")
 
 @client.event
 async def on_member_join(member):
@@ -199,29 +196,30 @@ async def on_message(message):
             })
         msgs.reverse()
 
-        # @BOT_NAME timeline DD/MM HH:MM HH:MM → deep dive specific date + time
+        _name = bot_name()
+        # @bot timeline DD/MM HH:MM HH:MM → deep dive specific date + time
         if len(args_parts) == 3 and "/" in args_parts[0] and ":" in args_parts[1] and ":" in args_parts[2]:
             date, start, end = args_parts[0], args_parts[1], args_parts[2]
             filtered = [m for m in msgs if m["date"] == date and start <= m["time"] <= end]
             if not filtered:
-                await message.channel.send(f"Không có message nào ngày {date} từ {start} đến {end}.")
+                await message.channel.send(f"No messages found on {date} between {start} and {end}.")
             else:
                 reply = await ai_service.deep_dive(filtered, f"{date} {start}", f"{date} {end}")
                 await message.channel.send(reply)
 
-        # @BOT_NAME timeline HH:MM HH:MM → deep dive today by time
+        # @bot timeline HH:MM HH:MM → deep dive today by time
         elif len(args_parts) == 2 and ":" in args_parts[0] and ":" in args_parts[1]:
             start, end = args_parts[0], args_parts[1]
             today = message.created_at.replace(tzinfo=timezone.utc).astimezone(UTC7).strftime("%d/%m")
             filtered = [m for m in msgs if m["date"] == today and start <= m["time"] <= end]
             if not filtered:
-                await message.channel.send(f"Không có message nào hôm nay từ {start} đến {end}.")
+                await message.channel.send(f"No messages found today between {start} and {end}.")
             else:
                 reply = await ai_service.deep_dive(filtered, start, end)
                 await message.channel.send(reply)
 
         elif args_parts:
-            await message.channel.send(f"Format: `@{BOT_NAME} timeline` hoặc `@{BOT_NAME} timeline 15/05 10:30 11:00`")
+            await message.channel.send(f"Usage: `@{_name} timeline` or `@{_name} timeline 15/05 10:30 11:00`")
 
         else:
             reply = await ai_service.timeline(msgs)
@@ -229,7 +227,7 @@ async def on_message(message):
 
     elif first_word == 'summary':
         if memory_excluded_channel:
-            await message.channel.send("Channel này đang bị loại khỏi memory/summary.")
+            await message.channel.send("This channel is excluded from memory and summary.")
             return
         ai_service.rate_limiter.check(user_id)
         reply = await _summarize_current_chat(message, rest)
@@ -240,7 +238,7 @@ async def on_message(message):
         target = other_mentions[0] if other_mentions else message.author
         facts = memory_store.get_facts(guild_id, target.id)
         if not facts:
-            await message.channel.send(f"Chưa biết gì về {target.display_name} hết.")
+            await message.channel.send(f"No stored facts about {target.display_name} yet.")
         else:
             header = f"**{target.display_name}**\n"
             items = [f"• {f}" for f in facts.values()]
@@ -257,7 +255,7 @@ async def on_message(message):
 
     elif first_word == 'reset':
         ai_service.reset_user(guild_id, user_id)
-        await message.channel.send("Xong. Quên hết rồi.")
+        await message.channel.send("Done. Your conversation history and facts have been cleared.")
         _log_reset(message.guild.name, str(message.author))
 
     else:
@@ -309,16 +307,14 @@ def _resolve_names_from_text(text: str, guild_id: int) -> list:
 def _is_help_request(content: str) -> bool:
     low = content.lower().strip()
     return (
-        low in {"help", "commands", "command", "hướng dẫn", "huong dan", "trợ giúp", "tro giup"}
+        low in {"help", "commands", "command"}
         or low.startswith("help ")
         or low.startswith("commands ")
-        or low.startswith("hướng dẫn ")
-        or low.startswith("huong dan ")
     )
 
 def _help_topic(content: str) -> str:
     low = content.lower().strip()
-    for prefix in ("help", "commands", "command", "hướng dẫn", "huong dan", "trợ giúp", "tro giup"):
+    for prefix in ("help", "commands", "command"):
         if low == prefix:
             return ""
         if low.startswith(prefix + " "):
@@ -326,6 +322,7 @@ def _help_topic(content: str) -> str:
     return ""
 
 def _help_text(topic: str = "") -> str:
+    _name = bot_name()
     topic = topic.lower().strip()
     if topic in {"profile", "profiles", "persona"}:
         return _help_profile_text()
@@ -339,83 +336,88 @@ def _help_text(topic: str = "") -> str:
         return _help_other_text()
     if topic:
         return (
-            f"Tớ chưa có help topic `{topic}`.\n"
-            "Có: `profile`, `summary`, `chat`, `memory`, `timeline`."
+            f"No help topic `{topic}`.\n"
+            "Available: `profile`, `summary`, `chat`, `memory`, `timeline`."
         )
     return (
-        f"**{BOT_NAME} commands**\n"
-        f"- `@{BOT_NAME} help chat`: chat và mention user.\n"
-        f"- `@{BOT_NAME} help profile`: profile/persona commands.\n"
-        f"- `@{BOT_NAME} help summary`: summary commands.\n"
-        f"- `@{BOT_NAME} help memory`: privacy, opt in/out, reset.\n"
-        f"- `@{BOT_NAME} help timeline`: facts/timeline commands.\n\n"
+        f"**{_name} commands**\n"
+        f"- `@{_name} help chat` — chat and mention users.\n"
+        f"- `@{_name} help profile` — profile/persona commands.\n"
+        f"- `@{_name} help summary` — summary commands.\n"
+        f"- `@{_name} help memory` — privacy, opt in/out, reset.\n"
+        f"- `@{_name} help timeline` — facts and timeline commands.\n\n"
         "**All commands**\n"
-        f"- `@{BOT_NAME} <message>`\n"
-        f"- `@{BOT_NAME} @user <message>`\n"
-        f"- `@{BOT_NAME} my profile`\n"
-        f"- `@{BOT_NAME} update my profile <context>`\n"
-        f"- `@{BOT_NAME} profile @user`\n"
-        f"- `@{BOT_NAME} profile opt out`\n"
-        f"- `@{BOT_NAME} profile opt in`\n"
-        f"- `@{BOT_NAME} summary 6h`\n"
-        f"- `@{BOT_NAME} summary today`\n"
-        f"- `@{BOT_NAME} summary @user 12h`\n"
-        f"- `@{BOT_NAME} facts`\n"
-        f"- `@{BOT_NAME} facts @user`\n"
-        f"- `@{BOT_NAME} timeline`\n"
-        f"- `@{BOT_NAME} timeline 10:30 11:00`\n"
-        f"- `@{BOT_NAME} timeline 15/05 10:30 11:00`\n"
-        f"- `@{BOT_NAME} reset`"
+        f"- `@{_name} <message>`\n"
+        f"- `@{_name} @user <message>`\n"
+        f"- `@{_name} my profile`\n"
+        f"- `@{_name} update my profile <context>`\n"
+        f"- `@{_name} profile @user`\n"
+        f"- `@{_name} profile opt out`\n"
+        f"- `@{_name} profile opt in`\n"
+        f"- `@{_name} summary 6h`\n"
+        f"- `@{_name} summary today`\n"
+        f"- `@{_name} summary @user 12h`\n"
+        f"- `@{_name} facts`\n"
+        f"- `@{_name} facts @user`\n"
+        f"- `@{_name} timeline`\n"
+        f"- `@{_name} timeline 10:30 11:00`\n"
+        f"- `@{_name} timeline 15/05 10:30 11:00`\n"
+        f"- `@{_name} reset`"
     )
 
 def _help_chat_text() -> str:
+    _name = bot_name()
     return (
         "**Chat commands**\n"
-        f"- `@{BOT_NAME} <message>`: hỏi Teckie bình thường.\n"
-        f"- `@{BOT_NAME} @user <message>`: hỏi với context về user được tag.\n"
-        "- Trong channel bị exclude khỏi memory, Teckie vẫn trả lời nhưng không lưu conversation/facts."
+        f"- `@{_name} <message>` — ask the bot anything; it replies with memory of who you are.\n"
+        f"- `@{_name} @user <message>` — ask with context about the tagged user.\n"
+        "- In channels excluded from memory, the bot still replies but does not save conversation or facts."
     )
 
 def _help_profile_text() -> str:
+    _name = bot_name()
     return (
         "**Profile commands**\n"
-        f"- `@{BOT_NAME} my profile`: xem/refresh profile của cậu từ message gần đây.\n"
-        f"- `@{BOT_NAME} update my profile <context>`: sửa profile bằng context cậu đưa.\n"
-        f"- `@{BOT_NAME} profile @user`: xem profile người khác; nếu chưa có thì onboard từ message gần đây.\n"
-        f"- `@{BOT_NAME} profile opt out`: tắt profile; không ai xem được profile của cậu.\n"
-        f"- `@{BOT_NAME} profile opt in`: bật profile lại.\n"
-        f"- `@{BOT_NAME} delete my profile`: alias của opt out."
+        f"- `@{_name} my profile` — view/refresh your profile from recent messages.\n"
+        f"- `@{_name} update my profile <context>` — update your profile with the context you provide.\n"
+        f"- `@{_name} profile @user` — view another member's profile; onboards them if none exists.\n"
+        f"- `@{_name} profile opt out` — disable your profile; no one can view it.\n"
+        f"- `@{_name} profile opt in` — re-enable your profile.\n"
+        f"- `@{_name} delete my profile` — alias for opt out."
     )
 
 def _help_summary_text() -> str:
+    _name = bot_name()
     return (
         "**Summary commands**\n"
-        f"- `@{BOT_NAME} summary 6h`: tóm tắt channel/thread trong 6 giờ gần nhất.\n"
-        f"- `@{BOT_NAME} summary today`: tóm tắt hôm nay.\n"
-        f"- `@{BOT_NAME} summary yesterday`: tóm tắt hôm qua.\n"
-        f"- `@{BOT_NAME} summary @user`: tóm tắt user đó trong 24 giờ gần nhất.\n"
-        f"- `@{BOT_NAME} summary @user 12h`: tóm tắt user đó trong 12 giờ.\n"
-        "- Có thể dùng `hôm nay`, `hôm qua`, `6h`, `2d`."
+        f"- `@{_name} summary 6h` — summarize the last 6 hours of this channel.\n"
+        f"- `@{_name} summary today` — summarize today.\n"
+        f"- `@{_name} summary yesterday` — summarize yesterday.\n"
+        f"- `@{_name} summary @user` — summarize a user's messages from the last 24 hours.\n"
+        f"- `@{_name} summary @user 12h` — summarize a user's messages from the last 12 hours.\n"
+        "- Supports `today`, `yesterday`, `6h`, `2d` etc."
     )
 
 def _help_memory_text() -> str:
+    _name = bot_name()
     return (
         "**Memory & privacy**\n"
-        f"- `@{BOT_NAME} profile opt out`: tắt profile tracking/rendering.\n"
-        f"- `@{BOT_NAME} profile opt in`: bật profile lại.\n"
-        f"- `@{BOT_NAME} reset`: xoá conversation/facts của cậu với Teckie.\n"
-        f"- `@{BOT_NAME} update my profile <context>`: sửa hoặc xoá persona facts bằng lời tự nhiên.\n"
-        f"- Ví dụ: `@{BOT_NAME} update my profile đừng nhắc tới project phim riêng tư nữa`."
+        f"- `@{_name} profile opt out` — disable profile tracking/rendering.\n"
+        f"- `@{_name} profile opt in` — re-enable your profile.\n"
+        f"- `@{_name} reset` — clear your conversation history and facts.\n"
+        f"- `@{_name} update my profile <context>` — edit or remove persona facts in plain language.\n"
+        f"- Example: `@{_name} update my profile please remove the project I mentioned earlier`."
     )
 
 def _help_other_text() -> str:
+    _name = bot_name()
     return (
         "**Facts & timeline**\n"
-        f"- `@{BOT_NAME} facts`: xem stored facts cũ của cậu.\n"
-        f"- `@{BOT_NAME} facts @user`: xem facts của user được tag.\n"
-        f"- `@{BOT_NAME} timeline`: timeline topic từ 500 message gần nhất.\n"
-        f"- `@{BOT_NAME} timeline 10:30 11:00`: deep-dive hôm nay theo giờ.\n"
-        f"- `@{BOT_NAME} timeline 15/05 10:30 11:00`: deep-dive theo ngày + giờ."
+        f"- `@{_name} facts` — view stored facts about you.\n"
+        f"- `@{_name} facts @user` — view stored facts about another member.\n"
+        f"- `@{_name} timeline` — topic timeline from the last 500 messages.\n"
+        f"- `@{_name} timeline 10:30 11:00` — deep-dive today by time range.\n"
+        f"- `@{_name} timeline 15/05 10:30 11:00` — deep-dive a specific date and time range."
     )
 
 def _is_memory_excluded_channel(channel) -> bool:
@@ -441,7 +443,7 @@ def _is_profile_refresh_request(content: str) -> bool:
 
 def _is_my_profile_request(content: str) -> bool:
     low = content.lower()
-    return low in {"my profile", "profile me", "profile của tớ", "profile cua to", "profile của mình", "profile cua minh"}
+    return low in {"my profile", "profile me"}
 
 def _is_manual_profile_update_request(content: str) -> bool:
     low = content.lower().strip()
@@ -455,9 +457,6 @@ def _is_profile_delete_request(content: str) -> bool:
     return low in {
         "stop tracking my profile",
         "delete my profile",
-        "xoá profile của tớ",
-        "xoa profile cua to",
-        "xóa profile của tớ",
     }
 
 def _is_profile_opt_out_request(content: str) -> bool:
@@ -467,8 +466,6 @@ def _is_profile_opt_out_request(content: str) -> bool:
         "opt out profile",
         "disable my profile",
         "turn off my profile",
-        "tắt profile",
-        "tat profile",
     }
 
 def _is_profile_opt_in_request(content: str) -> bool:
@@ -478,13 +475,11 @@ def _is_profile_opt_in_request(content: str) -> bool:
         "opt in profile",
         "enable my profile",
         "turn on my profile",
-        "bật profile",
-        "bat profile",
     }
 
 def _opt_out_own_profile(message) -> str:
     memory_store.opt_out_user_profile(message.guild.id, message.author.id, message.author.display_name)
-    return "Xong. Profile của cậu đã tắt; Teckie sẽ không update hoặc hiển thị profile này nữa."
+    return "Done. Your profile has been disabled — it won't be updated or shown to anyone."
 
 def _opt_in_own_profile(message) -> str:
     existing = memory_store.get_user_profile(message.guild.id, message.author.id)
@@ -492,7 +487,7 @@ def _opt_in_own_profile(message) -> str:
     profile["opted_out"] = False
     profile["display_name"] = message.author.display_name
     memory_store.save_user_profile(message.guild.id, message.author.id, profile)
-    return f"Xong. Profile của cậu đã bật lại. Dùng `@{BOT_NAME} my profile` để refresh."
+    return f"Done. Your profile is enabled again. Use `@{bot_name()} my profile` to refresh it."
 
 async def _handle_profile_command(message) -> str:
     other_mentions = [u for u in message.mentions if u != client.user and not u.bot]
@@ -502,7 +497,7 @@ async def _handle_profile_command(message) -> str:
         if profile:
             profile = normalize_profile(profile, target.id, target.display_name)
             if profile.get("opted_out"):
-                return f"{target.display_name} đã tắt profile."
+                return f"{target.display_name} has disabled their profile."
             return await ai_service.render_profile_narrative(profile)
         return await _onboard_member_profile(message, target)
 
@@ -532,7 +527,7 @@ async def _refresh_own_profile(message) -> str:
     existing = memory_store.get_user_profile(guild_id, user_id)
     profile = normalize_profile(existing, user_id, message.author.display_name)
     if profile.get("opted_out"):
-        return "Cậu đã opt out profile tracking rồi. Tớ không update profile nữa."
+        return "You have opted out of profile tracking. Your profile won't be updated."
 
     messages = await _collect_profile_messages(message.guild, message.author, profile.get("last_checkpoint_id"), message.id)
     if not messages:
@@ -553,15 +548,16 @@ async def _refresh_own_profile(message) -> str:
     return await ai_service.render_profile_narrative(updated)
 
 async def _update_own_profile_from_description(message, description: str) -> str:
+    _name = bot_name()
     if not description:
-        return f"Dùng: `@{BOT_NAME} update my profile mình đang học finance và build RetroLab...`"
+        return f"Usage: `@{_name} update my profile I'm learning finance and building RetroLab...`"
 
     guild_id = message.guild.id
     user_id = message.author.id
     existing = memory_store.get_user_profile(guild_id, user_id)
     profile = normalize_profile(existing, user_id, message.author.display_name)
     if profile.get("opted_out"):
-        return "Cậu đã opt out profile tracking rồi. Tớ không update profile nữa."
+        return "You have opted out of profile tracking. Your profile won't be updated."
 
     local_dt = message.created_at.replace(tzinfo=timezone.utc).astimezone(UTC7)
     manual_message = {
@@ -644,7 +640,7 @@ async def _summarize_current_chat(message, args_text: str) -> str:
 
     if not messages:
         print("[summary] no matching messages")
-        return "Không có message nào khớp với yêu cầu đó."
+        return "No messages found matching that request."
 
     print("[summary] saving canonical message records")
     memory_store.save_channel_messages(messages)
@@ -690,11 +686,18 @@ async def _summarize_current_chat(message, args_text: str) -> str:
     print(f"[summary] done guild={message.guild.id} channel={message.channel.id}")
     return f"{header}\n{reply}"
 
+def _summary_usage() -> str:
+    _name = bot_name()
+    return (
+        f"Usage: `@{_name} summary 6h`, `@{_name} summary today`, "
+        f"`@{_name} summary @user`, or `@{_name} summary @user 12h`."
+    )
+
 def _parse_summary_request(message, args_text: str) -> dict[str, Any]:
     args_text = _normalize_summary_args(args_text)
     tokens = args_text.split()
     if not tokens:
-        return {"error": SUMMARY_USAGE}
+        return {"error": _summary_usage()}
 
     local_now = message.created_at.replace(tzinfo=timezone.utc).astimezone(UTC7)
     start_dt = None
@@ -714,7 +717,7 @@ def _parse_summary_request(message, args_text: str) -> dict[str, Any]:
         parsed_start, parsed_end = _parse_summary_time_token(low, local_now)
         if parsed_start and parsed_end:
             if start_dt is not None:
-                return {"error": f"Chọn một mốc thời gian thôi. {SUMMARY_USAGE}"}
+                return {"error": f"Please specify only one time range. {_summary_usage()}"}
             start_dt, end_dt = parsed_start, parsed_end
             continue
 
@@ -739,17 +742,17 @@ def _parse_summary_request(message, args_text: str) -> dict[str, Any]:
                 # Keep parsing forgiving: unknown filler words are ignored after a name match.
                 pass
         elif unrecognized:
-            return {"error": f"Tớ không hiểu `{unrecognized[0]}`. {SUMMARY_USAGE}"}
+            return {"error": f"I don't understand `{unrecognized[0]}`. {_summary_usage()}"}
 
     if start_dt is None and target_user is not None:
         start_dt = local_now - timedelta(hours=SUMMARY_DEFAULT_USER_HOURS)
 
     if start_dt is None:
-        return {"error": SUMMARY_USAGE}
+        return {"error": _summary_usage()}
 
     hours = (end_dt - start_dt).total_seconds() / 3600
     if hours > SUMMARY_MAX_HOURS:
-        return {"error": f"Tối đa {SUMMARY_MAX_HOURS}h thôi. Server ồn quá là cháy tiền."}
+        return {"error": f"Maximum range is {SUMMARY_MAX_HOURS}h."}
 
     return {
         "start_dt": start_dt.astimezone(timezone.utc),
@@ -874,9 +877,9 @@ def _trim_summary_messages(messages: list[dict[str, Any]]) -> tuple[list[dict[st
 
     notes = []
     if original_count > len(trimmed):
-        notes.append(f"lấy {len(trimmed)} tin mới nhất trong {original_count} tin")
+        notes.append(f"showing {len(trimmed)} most recent of {original_count} messages")
     if len(trimmed) > len(kept):
-        notes.append(f"cắt theo giới hạn {SUMMARY_MAX_CHARS} ký tự")
+        notes.append(f"trimmed to {SUMMARY_MAX_CHARS} char limit")
     return kept, "; ".join(notes)
 
 def _format_summary_blocks_context(blocks: list[dict[str, Any]]) -> str:
@@ -928,9 +931,9 @@ def _strip_discord_markdown(text: str) -> str:
 def _summary_header(request: dict[str, Any], message_count: int, trim_note: str) -> str:
     local_start = request["local_start"].strftime("%d/%m %H:%M")
     local_end = request["local_end"].strftime("%d/%m %H:%M")
-    who = f" của {request['target_user_name']}" if request.get("target_user_name") else ""
+    who = f" for {request['target_user_name']}" if request.get("target_user_name") else ""
     note = f" ({trim_note})" if trim_note else ""
-    return f"**Summary{who} từ {local_start} đến {local_end}** - {message_count} messages{note}"
+    return f"**Summary{who} from {local_start} to {local_end}** — {message_count} messages{note}"
 
 def _collect_evidence_ids(points: list[dict], compacted_summary: str) -> list[str]:
     ids: set[str] = set()

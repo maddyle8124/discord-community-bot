@@ -61,6 +61,9 @@ coverage.xml
 # dotenv
 .env
 
+# Bot config (copy from bot_config.example.yaml and fill in)
+bot_config.yaml
+
 # VS Code
 .vscode/
 
