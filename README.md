@@ -3,7 +3,8 @@
 A self-hosted Discord bot that remembers your members — their projects, interests, and conversations — and uses that context to give smarter replies.
 
 > Built for communities that want their bot to actually *know* who's talking.
-> A product built by Techies:  [@Ca](https://github.com/an6122003) & [@Maddy](https://github.com/maddyle8124)
+
+A product built by Techies:  [@Ca](https://github.com/an6122003) & [@Maddy](https://github.com/maddyle8124) and Further enhanced by [Techies Community](https://discord.com/invite/q5qkMCAaet)
 ---
 
 ## What it does
