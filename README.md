@@ -1,10 +1,10 @@
 # Discord Bot That Knows Your Community
 
-A self-hosted Discord bot that remembers your members — their projects, interests, and conversations — and uses that context to give smarter replies.
+A self-hosted Discord bot that remembers your members — their projects, interests, and conversations — and uses that context to deliver smarter, more personalized replies.
 
-> Built for communities that want their bot to actually *know* who's talking.
+> Built for communities that want their bot to actually *know* who’s talking.
 
-A product built by Techies:  [@Ca](https://github.com/an6122003) & [@Maddy](https://github.com/maddyle8124) and Further enhanced by [Techies Community](https://discord.com/invite/q5qkMCAaet)
+Built by Techies contributors [@Ca](https://github.com/an6122003) and [@Maddy](https://github.com/maddyle8124), with continued improvements from the [Techies Community](https://discord.com/invite/q5qkMCAaet).
 ---
 
 ## What it does
