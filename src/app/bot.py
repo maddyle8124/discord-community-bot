@@ -233,26 +233,6 @@ async def on_message(message):
         reply = await _summarize_current_chat(message, rest)
         await _send_chunks(message.channel, reply)
 
-    elif first_word == 'facts':
-        other_mentions = [u for u in message.mentions if u != client.user and not u.bot]
-        target = other_mentions[0] if other_mentions else message.author
-        facts = memory_store.get_facts(guild_id, target.id)
-        if not facts:
-            await message.channel.send(f"No stored facts about {target.display_name} yet.")
-        else:
-            header = f"**{target.display_name}**\n"
-            items = [f"• {f}" for f in facts.values()]
-            chunk, chunks = header, []
-            for item in items:
-                if len(chunk) + len(item) + 1 > 1900:
-                    chunks.append(chunk)
-                    chunk = item + "\n"
-                else:
-                    chunk += item + "\n"
-            chunks.append(chunk)
-            for c in chunks:
-                await message.channel.send(c)
-
     elif first_word == 'reset':
         ai_service.reset_user(guild_id, user_id)
         await message.channel.send("Done. Your conversation history and facts have been cleared.")
@@ -332,7 +312,7 @@ def _help_text(topic: str = "") -> str:
         return _help_chat_text()
     if topic in {"memory", "privacy", "opt", "optout", "opt-out"}:
         return _help_memory_text()
-    if topic in {"timeline", "facts", "other"}:
+    if topic in {"timeline", "other"}:
         return _help_other_text()
     if topic:
         return (
@@ -345,7 +325,7 @@ def _help_text(topic: str = "") -> str:
         f"- `@{_name} help profile` — profile/persona commands.\n"
         f"- `@{_name} help summary` — summary commands.\n"
         f"- `@{_name} help memory` — privacy, opt in/out, reset.\n"
-        f"- `@{_name} help timeline` — facts and timeline commands.\n\n"
+        f"- `@{_name} help timeline` — timeline commands.\n\n"
         "**All commands**\n"
         f"- `@{_name} <message>`\n"
         f"- `@{_name} @user <message>`\n"
@@ -357,8 +337,6 @@ def _help_text(topic: str = "") -> str:
         f"- `@{_name} summary 6h`\n"
         f"- `@{_name} summary today`\n"
         f"- `@{_name} summary @user 12h`\n"
-        f"- `@{_name} facts`\n"
-        f"- `@{_name} facts @user`\n"
         f"- `@{_name} timeline`\n"
         f"- `@{_name} timeline 10:30 11:00`\n"
         f"- `@{_name} timeline 15/05 10:30 11:00`\n"
@@ -412,9 +390,7 @@ def _help_memory_text() -> str:
 def _help_other_text() -> str:
     _name = bot_name()
     return (
-        "**Facts & timeline**\n"
-        f"- `@{_name} facts` — view stored facts about you.\n"
-        f"- `@{_name} facts @user` — view stored facts about another member.\n"
+        "**Timeline**\n"
         f"- `@{_name} timeline` — topic timeline from the last 500 messages.\n"
         f"- `@{_name} timeline 10:30 11:00` — deep-dive today by time range.\n"
         f"- `@{_name} timeline 15/05 10:30 11:00` — deep-dive a specific date and time range."

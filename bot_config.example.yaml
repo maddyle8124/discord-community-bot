@@ -32,5 +32,4 @@ features:
   summary: true
   timeline: true
   profile: true
-  facts: true
   reset: true
